@@ -282,11 +282,20 @@ def xhtml_to_markdown(content: str, title: str) -> str:
 # ------------------------------------------------------------- enumeration --
 
 def sitemap_ids(pt: str) -> set[str]:
-    ids, page = set(), 1
+    ids, page, net_fails = set(), 1, 0
     while True:
-        r = get_session().get(
-            f"{BASE}/apex/Help_SiteMapExternal?page={page}&producttype={pt}",
-            impersonate="chrome", timeout=90)
+        try:
+            r = get_session().get(
+                f"{BASE}/apex/Help_SiteMapExternal?page={page}&producttype={pt}",
+                impersonate="chrome", timeout=90)
+        except Exception:  # noqa: BLE001   # transient network error: retry
+            net_fails += 1
+            if net_fails > 6:
+                print(f"[{pt}] sitemap walk aborted after {net_fails} network errors "
+                      f"(have {len(ids)} ids so far)")
+                return ids
+            time.sleep(3 * net_fails)
+            continue
         locs = re.findall(r"<loc>([^<]+)", r.text)
         found = {m.group(1) for u in locs if (m := re.search(r"id=([a-zA-Z0-9_.]+\.htm)", u))}
         if not found:

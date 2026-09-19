@@ -75,7 +75,11 @@ def verify_area(pt: str, live: bool, verbose: bool) -> dict:
     rep["files"] = len(files_lut)
 
     for f in d.glob("*.md"):
-        if f.stat().st_size < 80:
+        try:
+            body = f.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        if not body.strip():                 # truly empty (0 bytes / whitespace)
             rep["empty"].append(f.name)
 
     # spot checks
@@ -109,7 +113,8 @@ def verify_dev(verbose: bool) -> dict:
     rep["index_entries"] = len(wanted)
     rep["files"] = len(local)
     rep["missing"] = sorted(wanted - local)
-    rep["empty"] = [f for f in DEV_DIR.rglob("*.md") if f.stat().st_size < 80]
+    rep["empty"] = [str(f) for f in DEV_DIR.rglob("*.md")
+                    if not f.read_text(encoding="utf-8", errors="replace").strip()]
     return rep
 
 
