@@ -1,0 +1,28 @@
+# ===== LOCAL SCRAPED DATA — NEVER COMMIT / NEVER PUBLISH =====
+# Salesforce content stays local-only. See LEGAL.md.
+markdown/
+help_markdown/
+developer-docs-state/
+sfdocs-out/
+research/
+POST-RUN.local.md
+dev_docs_run.log
+*.log
+
+# ===== python =====
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+build/
+dist/
+.pytest_cache/
+
+# ===== misc / machine-local =====
+node_modules/
+package.json
+package-lock.json
+.pi/
+.DS_Store
+Thumbs.db
