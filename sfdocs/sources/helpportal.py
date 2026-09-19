@@ -71,6 +71,28 @@ class HelpPortalSource(Source):
             "loaded": {}, "dn": [], "globals": {}, "uad": True})
         self._ctr = [100]
         self._ctr_lock = threading.Lock()
+        self._fwuid_refreshed = False
+
+    # -------------------------------------------------------- fwuid --
+
+    def refresh_fwuid(self) -> str | None:
+        """Pull the current framework uid from any help page shell.
+        Needed after Salesforce deploys a new site version (old fwuid makes
+        the API return fallback/empty content)."""
+        res = self.client.get(f"{BASE}/s/articleView?id=mktg.mc_overview_limits_api.htm&type=5")
+        if not res.ok:
+            return None
+        for pat in [r'"fwuid"\s*:\s*"([^"]+)"',
+                    r'auraFW/javascript/([^/"\']+)/(?:aura_prod|aura)']:
+            m = re.search(pat, res.text)
+            if m:
+                self.fwuid = m.group(1)
+                self._aura_ctx = json.dumps({
+                    "mode": "PROD", "fwuid": self.fwuid,
+                    "app": "siteforce:communityApp", "loaded": {}, "dn": [],
+                    "globals": {}, "uad": True})
+                return self.fwuid
+        return None
 
     # ------------------------------------------------------------- aura --
 
@@ -131,6 +153,15 @@ class HelpPortalSource(Source):
         rec = self.fetch_article(urlname)
         if not rec:
             return "", {}
+        # stale-fwuid self-healing: error responses get ONE retry with a
+        # freshly pulled framework uid
+        if (rec.get("Is_Error_Response__c") == "True"
+                or not rec.get("Content__c")) and not self._fwuid_refreshed:
+            self._fwuid_refreshed = True
+            if self.refresh_fwuid():
+                rec = self.fetch_article(urlname)
+                if not rec:
+                    return "", {}
         title = rec.get("Title__c", urlname)
         meta = {k: rec.get(k) for k in ("Title__c", "Published_Date__c",
                                         "ToC_Topic_Id__c", "Version__c",

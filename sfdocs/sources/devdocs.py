@@ -264,6 +264,44 @@ class DevDocsSource(Source):
                 extra.append(u)
         return extra
 
+    # --------------------------------------------------------- link crawl --
+
+    def crawl_links(self, store: DumpStore, max_new: int = 5000) -> dict:
+        """Self-healing layer: fetch /docs/**.md pages referenced by already
+        downloaded files but not yet in the manifest."""
+        link_re = re.compile(r"\]\((/docs/[^)\s]+\.md)\)")
+        known = {k for k, v in store.manifest.items() if v.startswith("ok")}
+        found = set()
+        for f in store.root.rglob("*.md"):
+            try:
+                txt = f.read_text(encoding="utf-8", errors="ignore")
+            except OSError:
+                continue
+            for m in link_re.finditer(txt):
+                sp = m.group(1).lstrip("/")
+                if sp not in known:
+                    found.add(sp)
+        found = sorted(found)[:max_new]
+        if not found:
+            return {}
+        print(f"[crawl] {len(found)} new linked pages", flush=True)
+        stats: dict[str, int] = {}
+
+        def work(sp: str) -> str:
+            res = self.client.get(f"{BASE}/{sp}")
+            if not res.ok:
+                return "no_md" if res.status == "not_found" else res.status
+            store.write(sp, res.text)
+            store.mark(sp, "ok")
+            return "ok"
+
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=8) as ex:
+            for st in ex.map(work, found):
+                stats[st] = stats.get(st, 0) + 1
+        store.flush()
+        return stats
+
 
 def make_dump_jobs_dev(source: DevDocsSource, container_id: str,
                        store: DumpStore, guides: list[str] | None = None,

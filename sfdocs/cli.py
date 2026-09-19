@@ -86,6 +86,8 @@ def cmd_dump(args):
     if args.fresh and store.manifest_path.exists():
         store.manifest_path.unlink()
         store.manifest = {}
+    import time as _time
+    t0 = _time.time()
     from .sources.devdocs import DevDocsSource, make_dump_jobs_dev
     if isinstance(src, DevDocsSource):
         jobs = make_dump_jobs_dev(src, container, store,
@@ -104,8 +106,16 @@ def cmd_dump(args):
         jobs = [make_job(p) for p in pages]
     stats = store.run_jobs(jobs, label=f"{source_name}:{container}",
                            workers=args.workers)
+    crawl_stats = {}
+    if isinstance(src, DevDocsSource) and not args.skip_crawl:
+        try:
+            crawl_stats = src.crawl_links(store)
+        except Exception as e:  # noqa: BLE001
+            print(f"crawl layer failed (continuing): {e!r}", file=sys.stderr)
     summary = {"source": source_name, "container": container,
-               "out": str(store.root), "totals": dict(stats)}
+               "out": str(store.root), "totals": dict(stats),
+               "crawl": crawl_stats,
+               "seconds": round(_time.time() - t0, 1)}
     if args.json:
         _print_json(summary)
     else:
@@ -176,8 +186,121 @@ def cmd_get(args):
 
 
 def re_fullmatch_help(target: str) -> bool:
-    import re
+    import re  # noqa: F401
     return bool(re.fullmatch(r"[a-z0-9]+\.[\w.]+\.htm", target))
+
+
+def cmd_fwuid(args):
+    """Fetch and display the current help portal framework uid."""
+    from .sources.helpportal import HelpPortalSource
+    src = _source("help", args)
+    if isinstance(src, HelpPortalSource):
+        old = src.fwuid
+        fresh = src.refresh_fwuid()
+        print(f"old: {old}")
+        print(f"fresh: {fresh}")
+        if fresh and fresh != old:
+            print("fwuid updated — help dumps will use the new value automatically.")
+        elif fresh:
+            print("fwuid unchanged (current value is still valid).")
+        else:
+            print("failed to fetch fresh fwuid — current value may be stale.",
+                  file=sys.stderr)
+    else:
+        print("--fwuid only applies to the help source.", file=sys.stderr)
+
+
+def cmd_guides(args):
+    """List atlas guides in one product + preview page titles."""
+    src = _source("dev", args)
+    from .sources.devdocs import DevDocsSource
+    if not isinstance(src, DevDocsSource):
+        print("guides only available for dev source.", file=sys.stderr)
+        sys.exit(1)
+    container = args.product
+    if not container:
+        print("error: --product <slug> required. See `sfdocs products --source dev`.",
+              file=sys.stderr)
+        sys.exit(2)
+    pages = src.iter_pages(container, limit=None)
+    by_guide: dict[str, list] = {}
+    for p in pages:
+        g = p.extra.get("guide", "")
+        if not g:            # .md-format pages have no atlas guide
+            continue
+        by_guide.setdefault(g, []).append(p)
+    if args.format == "json":
+        _print_json([{"guide": g, "pages": [{"title": p.title, "rel": p.rel_path}
+                                            for p in ps]}
+                     for g, ps in sorted(by_guide.items())])
+    else:
+        for guide, ps in sorted(by_guide.items()):
+            print(f"\n{'='*60}")
+            print(f"guide: {guide}")
+            print(f"pages: {len(ps)}")
+            for p in ps[:args.limit]:
+                print(f"  - {p.title or p.rel_path}")
+            if len(ps) > args.limit:
+                print(f"  … ({len(ps) - args.limit} more — use --limit N to show all)")
+
+
+def cmd_crawl(args):
+    """Self-healing link-crawl pass: discover pages linked from downloaded files
+    but not yet in the manifest. Only operates on an existing dump directory."""
+    from .sources.devdocs import DevDocsSource
+    store = DumpStore(Path(args.out))
+    src = _source("dev", args)
+    if not isinstance(src, DevDocsSource):
+        print("crawl only available for dev source.", file=sys.stderr)
+        sys.exit(1)
+    if args.dry_run:
+        link_re = __import__("re").compile(r"\]\((/docs/[^)\s]+\.md)")
+        known = {k for k, v in store.manifest.items() if v.startswith("ok")}
+        found = []
+        for f in store.root.rglob("*.md"):
+            try:
+                txt = f.read_text(encoding="utf-8", errors="ignore")
+            except OSError:
+                continue
+            for m in link_re.finditer(txt):
+                sp = m.group(1).lstrip("/")
+                if sp not in known:
+                    found.append(sp)
+        print(f"dry-run: {len(found)} pages would be fetched (not counting --limit)")
+        for sp in found[:20]:
+            print(f"  {sp}")
+        return
+    stats = src.crawl_links(store, max_new=args.limit or 5000)
+    _print_json({"crawl": dict(stats)})
+
+
+def cmd_stats(args):
+    """Count pages and report rough dump size."""
+    out = Path(args.out)
+    manifests = sorted(out.rglob("manifest.json")) if out.exists() else []
+    if not manifests:
+        print(f"no dump at {out}")
+        return
+    total_ok = total_fails = 0
+    by_area = {}
+    for mp in manifests:
+        m = json.loads(mp.read_text(encoding="utf-8"))
+        ok = sum(1 for v in m.values() if str(v).startswith("ok"))
+        fails = sum(1 for v in m.values() if not str(v).startswith("ok"))
+        total_ok += ok
+        total_fails += fails
+        area = mp.parent.name
+        by_area[area] = {"ok": ok, "fails": fails}
+    size_mb = sum(f.stat().st_size for f in out.rglob("*.md")) / 1e6
+    if args.format == "json":
+        _print_json({"total_ok": total_ok, "total_fails": total_fails,
+                     "size_mb": round(size_mb, 1), "by_area": by_area})
+    else:
+        print(f"{'area':20} {'ok':>8} {'fails':>8}")
+        for area, v in sorted(by_area.items()):
+            print(f"{area:20} {v['ok']:>8} {v['fails']:>8}")
+        print(f"{'TOTAL':20} {total_ok:>8} {total_fails:>8}")
+        print(f"\napprox size: {size_mb:.0f} MB ({total_ok} pages)")
 
 
 def cmd_verify(args):
@@ -303,6 +426,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("-w", "--workers", type=int, default=8)
     p.add_argument("--limit", type=int, default=None, help="cap pages (testing)")
     p.add_argument("--fresh", action="store_true", help="ignore previous manifest")
+    p.add_argument("--skip-crawl", action="store_true",
+                   help="dev: skip the link-crawl self-healing pass")
     p.add_argument("--json", action="store_true", help="print summary as JSON")
     p.add_argument("--fwuid", default=None, help=argparse.SUPPRESS)
     p.add_argument("--release", default=None, help=argparse.SUPPRESS)
@@ -331,6 +456,38 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("-o", "--out", default=DEF_OUT)
     p.add_argument("--format", choices=["table", "json"], default="table")
     p.set_defaults(fn=cmd_verify)
+
+    # ---- guides: list atlas guides + optionally preview page titles ----
+    p = sub.add_parser("guides", help="dev: list atlas guides of a product with page counts")
+    p.add_argument("--product", required=True,
+                   help="llms product slug (see `sfdocs products --source dev`)")
+    p.add_argument("--deep", action="store_true",
+                   help="fetch TOCs to get exact page titles and counts")
+    p.add_argument("--limit", type=int, default=20,
+                   help="preview pages per guide (default 20, 0=all, only with --deep)")
+    p.add_argument("--format", choices=["table", "json"], default="table")
+    p.add_argument("--cache", default=".sfdocs-cache")
+    p.set_defaults(fn=cmd_guides)
+
+    # ---- fwuid: refresh + print the help portal's Aura framework uid ----
+    p = sub.add_parser("fwuid", help="help: print current (or refresh) the Aura framework uid")
+    p.add_argument("--refresh", action="store_true",
+                   help="force-refresh from the live site even if cached")
+    p.add_argument("--cache", default=".sfdocs-cache")
+    p.set_defaults(fn=cmd_fwuid)
+
+    p = sub.add_parser("crawl", help="link-crawl pass: find pages linked from dump but not yet fetched")
+    p.add_argument("-o", "--out", default=DEF_OUT, help="dump directory")
+    p.add_argument("--limit", type=int, default=None, help="max new pages to fetch")
+    p.add_argument("--dry-run", action="store_true", help="show what would be fetched")
+    p.add_argument("--cache", default=".sfdocs-cache")
+    p.set_defaults(fn=cmd_crawl)
+
+    p = sub.add_parser("stats", help="dump statistics (counts + size)")
+    p.add_argument("-o", "--out", default=DEF_OUT)
+    p.add_argument("--format", choices=["table", "json"], default="table")
+    p.set_defaults(fn=cmd_stats)
+
     return ap
 
 
@@ -343,6 +500,11 @@ def main(argv=None):
         except KeyboardInterrupt:
             pass
         return 0
+    import os
+    env_out = os.environ.get("SFDOCS_OUT")
+    if env_out and "dump" in argv and not any(
+            a == "-o" or a == "--out" or a.startswith("--out=") for a in argv):
+        argv += ["-o", env_out]
     args = ap.parse_args(argv)
     if not hasattr(args, "fn"):
         ap.print_help()

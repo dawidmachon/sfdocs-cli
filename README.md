@@ -47,6 +47,10 @@ sfdocs get "https://developer.salesforce.com/docs/atlas.en-us.object_reference.m
 | `sfdocs dump --source S (--product ID \| --area ID) [-o DIR] [-w N] [--guides SUBSTR…] [--limit N] [--fresh]` | dump a section; resumable |
 | `sfdocs dump-all [-o DIR] [-w N]` | dump both portals |
 | `sfdocs get <url\|article-id> [-o file.md\|-]` | fetch ONE page as Markdown (`-o -` = stdout) |
+| `sfdocs guides --product ID [--deep] [--format json]` | list atlas guides (+ page titles) of a dev product |
+| `sfdocs crawl -o DIR [--dry-run]` | link-crawl pass on an existing dump |
+| `sfdocs stats [-o DIR] [--format json]` | dump statistics (counts + size) |
+| `sfdocs fwuid` | print/refresh the help portal's Aura framework uid |
 | `sfdocs verify [-o DIR] [--format json]` | check a dump (manifest vs files) |
 
 Global behaviors:

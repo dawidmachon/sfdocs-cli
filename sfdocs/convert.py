@@ -36,13 +36,13 @@ def _inline(node, ctx: _Ctx) -> str:
         return ""
     n = node.name
     classes = node.get("class") or []
-    if n in _BOLD or "b" in classes or "uicontrol" in classes:
+    if n in _BOLD or set(classes) & _BOLD:
         inner = "".join(_inline(c, ctx) for c in node.children).strip()
         return f"**{inner}**" if inner else ""
-    if n in _ITAL or "i" in classes:
+    if n in _ITAL or set(classes) & _ITAL:
         inner = "".join(_inline(c, ctx) for c in node.children).strip()
         return f"*{inner}*" if inner else ""
-    if n in _CODEISH:
+    if n in _CODEISH or set(classes) & _CODEISH:
         return f"`{''.join(_inline(c, ctx) for c in node.children).strip()}`"
     if n == "a":
         href = node.get("href", "")
@@ -164,6 +164,14 @@ def _render(el, ctx: _Ctx) -> str:
     if n == "blockquote":
         return "\n" + "\n".join("> " + l
                                 for l in _render_children(el, ctx).splitlines()) + "\n"
+    if n == "doc-content-callout":
+        label = el.get("header", "")
+        inner = re.sub(r"[ \t]*\n[ \t]*", "\n", _render_children(el, ctx))
+        if inner.strip():
+            return "\n" + "\n".join(
+                ("> **" + label + ":** " if i == 0 and label else "> ") + l
+                for i, l in enumerate(inner.strip().splitlines())) + "\n"
+        return ""
     if n == "doc-heading":
         lvl = int(el.get("aria-level", 2) or 2)
         return f"\n{'#' * lvl} {el.get('header', '')}\n"
