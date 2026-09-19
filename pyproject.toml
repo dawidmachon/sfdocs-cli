@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sfdocs-tool"
-version = "0.1.0"
+version = "0.2.0"
 description = "Universal retriever for Salesforce documentation (developer docs + help portal) as Markdown. CLI designed for humans and AI agents."
 readme = "README.md"
 requires-python = ">=3.10"

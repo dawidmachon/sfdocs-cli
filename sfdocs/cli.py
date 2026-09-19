@@ -303,6 +303,47 @@ def cmd_stats(args):
         print(f"\napprox size: {size_mb:.0f} MB ({total_ok} pages)")
 
 
+def cmd_search(args):
+    """Full-text search over dumped markdown (regex or plain substring)."""
+    import re as _re
+    root = Path(args.out)
+    if not root.exists():
+        print(f"no dump directory at {root}", file=sys.stderr)
+        sys.exit(2)
+    if args.regex:
+        pat = _re.compile(args.query, 0 if args.case else _re.IGNORECASE)
+        match = lambda line: pat.search(line)
+    else:
+        needle = args.query if args.case else args.query.lower()
+
+        def match(line):
+            return needle in (line if args.case else line.lower())
+
+    hits, scanned = [], 0
+    for f in root.rglob("*.md"):
+        scanned += 1
+        try:
+            lines = f.read_text(encoding="utf-8", errors="ignore").splitlines()
+        except OSError:
+            continue
+        for i, line in enumerate(lines, 1):
+            if match(line):
+                hits.append({"file": str(f.relative_to(root)), "line": i,
+                             "text": line.strip()[:200]})
+                if len(hits) >= args.max:
+                    break
+        if len(hits) >= args.max:
+            break
+    if args.format == "json":
+        _print_json({"query": args.query, "files_scanned": scanned,
+                     "hits": len(hits), "results": hits})
+    else:
+        for h in hits:
+            print(f"{h['file']}:{h['line']}: {h['text']}")
+        print(f"-- {len(hits)} hits in {scanned} files"
+              + (" (truncated)" if len(hits) >= args.max else ""))
+
+
 def cmd_verify(args):
     root = Path(args.out)
     if not root.exists():
@@ -451,6 +492,15 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--release", default=None, help=argparse.SUPPRESS)
     p.add_argument("--cache", default=".sfdocs-cache")
     p.set_defaults(fn=cmd_get)
+
+    p = sub.add_parser("search", help="full-text search over a dump (agents: --format json)")
+    p.add_argument("query", help="text or regex")
+    p.add_argument("-o", "--out", default=DEF_OUT, help="dump directory to search")
+    p.add_argument("--regex", action="store_true", help="treat query as regex")
+    p.add_argument("--case", action="store_true", help="case-sensitive")
+    p.add_argument("--max", type=int, default=200, help="max hits (default 200)")
+    p.add_argument("--format", choices=["table", "json"], default="table")
+    p.set_defaults(fn=cmd_search)
 
     p = sub.add_parser("verify", help="check a dump directory")
     p.add_argument("-o", "--out", default=DEF_OUT)
