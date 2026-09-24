@@ -1,86 +1,96 @@
-# sfdocs — universal Salesforce documentation retriever
+# SF Help Docs Retrieval CLI (`sfdocs`)
 
-Command-line tool (built for humans **and** AI agents) that retrieves Salesforce
-documentation as clean Markdown:
+Retrieve **any** Salesforce documentation page — or entire sections — as clean
+Markdown, from a single CLI. Built for humans and AI agents: no browser, no
+login, no API keys.
 
-- **Developer docs** — `developer.salesforce.com/docs` (Apex, LWC, Metadata API,
-  Object Reference, Commerce, Data Cloud, Marketing Cloud, … — 47 llms products,
-  ~60k pages) via the official `llms.txt` markdown endpoints and the docs
-  content API,
-- **Salesforce Help** — `help.salesforce.com` (14 product areas, ~58k articles:
-  Marketing Cloud, Service, Sales, Data 360, Industries…) via the help
-  portal's internal content API.
+| Source | Method | Coverage |
+|---|---|---|
+| `developer.salesforce.com/docs` | official `llms.txt` markdown endpoints + legacy DITA content API + sitemaps | 47 products, ~62k pages (Apex, LWC, Object Reference, Metadata API, Commerce, Data Cloud, Marketing Cloud…) |
+| `help.salesforce.com` | product-area sitemaps + Aura content-API replay (guest access) | 14 areas, ~59k articles (Marketing Cloud, Service, Sales, Data 360, Industries…) |
 
-The tool **only fetches pages you ask for** (one page, one section, or
-everything) and converts them to Markdown. It ships **no content** — see
-[LEGAL.md](LEGAL.md).
+> **Legal:** fetched pages remain © Salesforce, Inc. Use for personal/internal
+> purposes (offline reference, local search, RAG). Do not republish the
+> content. This repository ships **tool code only** — see [LEGAL.md](LEGAL.md).
 
 ## Install
 
 ```bash
-pip install .            # from a clone of this repository
+pip install .        # from a clone; Python 3.10+, deps installed automatically
 sfdocs --help
 ```
 
-Requirements: Python 3.10+, `curl-cffi`, `beautifulsoup4` (installed
-automatically). No browser, no login, no API keys needed.
-
-## Quickstart
+## Quick start
 
 ```bash
-sfdocs products --source dev                    # list developer-docs products
-sfdocs products --source help                   # list help-portal areas
-sfdocs tree --source dev --product pardot       # explore a section
-sfdocs tree --source dev --product pardot --deep --format json   # exact page list (JSON)
-sfdocs dump --source dev --product pardot -o out/               # dump a section
-sfdocs dump --source help --area mktg -o out/ -w 8              # dump a help area
-sfdocs dump-all -o out/                                         # everything
-sfdocs get "https://developer.salesforce.com/docs/atlas.en-us.object_reference.meta/object_reference/sforce_api_objects_account.htm" -o -   # one page -> stdout
+# discover
+sfdocs products --source dev                    # 47 developer-docs products
+sfdocs products --source help --format json     # 14 help-portal areas
+
+# explore (agents: --format json gives exact page lists)
+sfdocs tree --source dev --product pardot --deep --format json
+sfdocs guides --product product-docs            # atlas guides + page counts
+
+# retrieve
+sfdocs get "https://developer.salesforce.com/docs/atlas.en-us.object_reference.meta/object_reference/sforce_api_objects_account.htm" -o -
+sfdocs get "mktg.mc_overview_limits_api.htm" -o -          # help article id
+sfdocs dump --source dev --product pardot -o out/          # one section (resumable)
+sfdocs dump --source help --area mktg -o out/ -w 8         # one help area
+sfdocs dump-all -o out/                                    # everything
+
+# work with a dump
+sfdocs search "requestToken" -o out/ --format json         # full-text search
+sfdocs stats -o out/                                       # counts + size
+sfdocs verify -o out/                                      # integrity check
 ```
 
-## Command reference
+Default output directory can also be set with the `SFDOCS_OUT` environment
+variable.
 
-| Command | Purpose |
-|---|---|
-| `sfdocs products --source dev\|help` | list top-level sections (products / areas) |
-| `sfdocs tree --source S [--product ID \| --area ID] [--deep] [--format json]` | explore what exists; `--deep` fetches per-guide TOCs for exact titles |
-| `sfdocs dump --source S (--product ID \| --area ID) [-o DIR] [-w N] [--guides SUBSTR…] [--limit N] [--fresh]` | dump a section; resumable |
-| `sfdocs dump-all [-o DIR] [-w N]` | dump both portals |
-| `sfdocs get <url\|article-id> [-o file.md\|-]` | fetch ONE page as Markdown (`-o -` = stdout) |
-| `sfdocs guides --product ID [--deep] [--format json]` | list atlas guides (+ page titles) of a dev product |
-| `sfdocs crawl -o DIR [--dry-run]` | link-crawl pass on an existing dump |
-| `sfdocs stats [-o DIR] [--format json]` | dump statistics (counts + size) |
-| `sfdocs fwuid` | print/refresh the help portal's Aura framework uid |
-| `sfdocs verify [-o DIR] [--format json]` | check a dump (manifest vs files) |
+## For AI agents
 
-Global behaviors:
+The CLI is designed for an *explore → pick → retrieve* loop:
 
-- **Resumable** — every dump writes `manifest.json`; interrupted runs continue
-  where they stopped. `--fresh` starts over.
-- **Polite & robust** — global rate limiter (~8 req/s), automatic cooldown +
-  TLS-fingerprint rotation on 403/429, retry passes.
-- **Agent-friendly** — `--format json` on listings, single pages to stdout via
-  `sfdocs get <url> -o -`, and a JSON dump summary. See [docs/AGENTS.md](docs/AGENTS.md).
-- **Interactive** — run `sfdocs` with no arguments for menu-driven mode.
+1. `sfdocs products --format json` — choose a section
+2. `sfdocs tree --product ID --deep --format json` — exact page list + titles
+3. `sfdocs get <url> -o -` — read one page (stdout, exit 1 if unavailable)
+4. `sfdocs dump --product ID -o DIR --json` — bulk fetch; resumable; JSON summary
 
-## How it works (short version)
+Full contract: [docs/AGENTS.md](docs/AGENTS.md).
 
-| Portal | Listing | Content |
-|---|---|---|
-| developer docs | official `llms.txt` product indexes + per-guide TOCs + sitemaps | `.md` endpoints for most products; legacy "atlas" pages via `get_document` / `get_document_content` API |
-| help portal | product-area sitemaps (`Help_SiteMapExternal`) | Aura POST replay of `Help_ArticleDataController.getData` (guest access) |
+## Commands
 
-Details, endpoints and quirks: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+`products` · `tree` · `guides` · `dump` · `dump-all` · `get` · `search` ·
+`crawl` · `stats` · `fwuid` · `verify`
 
-## Legal
+Run `sfdocs <cmd> --help` for options. Run `sfdocs` with no arguments for
+interactive menus.
 
-This repository contains **tool code only** (MIT). Salesforce documentation
-content is proprietary: fetch it for personal/internal use (e.g. local search,
-RAG, offline reference), do not republish it. See [LEGAL.md](LEGAL.md).
+## How it works
 
-## Legacy scripts
+Salesforce's doc sites filter non-browser TLS fingerprints and render content
+client-side. This tool uses `curl_cffi` (Chrome impersonation) and replays the
+sites' own content APIs:
 
-`scrape_sf_docs.py` / `scrape_help_docs.py` / `verify_mirror.py` at the repo
-root are the original full-mirror batch scripts (kept for the local mirror in
-`docs/LOCAL-MIRROR.md`). New code should use the `sfdocs` package/CLI — the
-legacy scripts will be folded into it.
+- developer docs: `llms.txt` product indexes (`.md` pages fetched directly) and
+  the `get_document` / `get_document_content` API for legacy DITA guides,
+  converted to Markdown; per-guide TOCs are the ground truth (stale index
+  URLs skipped automatically)
+- help portal: sitemap enumeration + replay of the Aura
+  `Help_ArticleDataController.getData` call (guest access, self-healing
+  framework uid)
+
+Politeness built in: global rate limiter (~8 req/s), cooldown + TLS-fingerprint
+rotation on 403/429, retry passes. Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Development
+
+```bash
+python -m unittest discover -s tests   # no network needed
+```
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) to add new sources, and
+[CHANGELOG.md](CHANGELOG.md) for version history. The repo-root scripts
+(`scrape_*.py`, `verify_mirror.py`, `run_overnight.bat`) are legacy helpers
+used to build a complete local mirror of both portals; they will be folded
+into this package.

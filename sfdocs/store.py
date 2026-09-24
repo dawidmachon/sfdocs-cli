@@ -94,7 +94,10 @@ class DumpStore:
             pending = [(sp, fn) for sp, fn in todo
                        if self.manifest.get(sp, "").startswith("fail")]
         self.flush()
-        return stats
+        # final truth from the manifest (a page may fail pass 1 and succeed
+        # pass 2 - live counters above intentionally show the journey)
+        from collections import Counter as _C
+        return _C(self.manifest.get(sp, "unknown") for sp, _ in todo)
 
     def summary(self) -> dict:
         return dict(Counter(v.split("_")[0] for v in self.manifest.values()))

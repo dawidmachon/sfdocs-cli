@@ -3,6 +3,25 @@
 All notable changes to this project. Format based on
 [Keep a Changelog](https://keepachangelog.com/).
 
+## [1.0.0] - 2026-09-17 (first public release)
+
+### Added
+- Product identity: **SF Help Docs Retrieval CLI** (distribution: `sfdocs-cli`,
+  command: `sfdocs`); local mirrors of both portals verified complete
+  (~110k pages, 0 missing)
+
+### Changed
+- Accurate final dump statistics (computed from the manifest, not cumulative
+  pass counters)
+- Help-portal content links to `/docs/...` now resolve to
+  developer.salesforce.com
+
+### Fixed
+- `sfdocs get -o FILE` crashed (attribute typo)
+- interactive dump path missing `skip_crawl`
+- `guides --limit 0` now shows all pages as documented
+- removed dead flags and unused imports
+
 ## [0.2.0] - 2026-09-17 (dev branch)
 
 ### Added

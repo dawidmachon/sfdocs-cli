@@ -9,11 +9,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
+import time
 from pathlib import Path
 
 from . import __version__
-from .http import FetchClient
 from .sources import get_source
 from .store import DumpStore
 
@@ -75,7 +76,6 @@ def cmd_tree(args):
 
 
 def cmd_dump(args):
-    client = FetchClient()
     source_name = args.source
     src = _source(source_name, args)
     container = args.product or args.area
@@ -86,8 +86,7 @@ def cmd_dump(args):
     if args.fresh and store.manifest_path.exists():
         store.manifest_path.unlink()
         store.manifest = {}
-    import time as _time
-    t0 = _time.time()
+    t0 = time.time()
     from .sources.devdocs import DevDocsSource, make_dump_jobs_dev
     if isinstance(src, DevDocsSource):
         jobs = make_dump_jobs_dev(src, container, store,
@@ -115,7 +114,7 @@ def cmd_dump(args):
     summary = {"source": source_name, "container": container,
                "out": str(store.root), "totals": dict(stats),
                "crawl": crawl_stats,
-               "seconds": round(_time.time() - t0, 1)}
+               "seconds": round(time.time() - t0, 1)}
     if args.json:
         _print_json(summary)
     else:
@@ -124,11 +123,12 @@ def cmd_dump(args):
 
 
 def cmd_dump_all(args):
+    from .sources.devdocs import DevDocsSource
     for source_name in ("dev", "help"):
         src = _source(source_name, args)
         out = Path(args.out) / source_name
         store = DumpStore(out)
-        from .sources.devdocs import DevDocsSource, make_dump_jobs_dev
+        from .sources.devdocs import make_dump_jobs_dev
         for c in src.containers():
             print(f"==> {source_name}:{c.id}", flush=True)
             if isinstance(src, DevDocsSource):
@@ -147,6 +147,11 @@ def cmd_dump_all(args):
                 jobs = [make_job(p) for p in pages]
             stats = store.run_jobs(jobs, label=f"{source_name}:{c.id}",
                                    workers=args.workers)
+        if isinstance(src, DevDocsSource) and not getattr(args, "skip_crawl", False):
+            try:
+                src.crawl_links(store)
+            except Exception as e:  # noqa: BLE001
+                print(f"crawl layer failed (continuing): {e!r}", file=sys.stderr)
     print("dump-all complete.")
 
 
@@ -174,9 +179,9 @@ def cmd_get(args):
     if args.out == "-":
         sys.stdout.write(md)
     elif args.out:
-        Path(args.o).parent.mkdir(parents=True, exist_ok=True)
-        Path(args.o).write_text(md, encoding="utf-8", newline="\n")
-        print(f"saved -> {args.o}")
+        Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.out).write_text(md, encoding="utf-8", newline="\n")
+        print(f"saved -> {args.out}")
     else:
         name = re.sub(r"[^\w.\-]", "_", target)[-60:]
         out = Path("sfdocs-get") / (name if name.endswith(".md") else name + ".md")
@@ -186,7 +191,6 @@ def cmd_get(args):
 
 
 def re_fullmatch_help(target: str) -> bool:
-    import re  # noqa: F401
     return bool(re.fullmatch(r"[a-z0-9]+\.[\w.]+\.htm", target))
 
 
@@ -238,10 +242,11 @@ def cmd_guides(args):
             print(f"\n{'='*60}")
             print(f"guide: {guide}")
             print(f"pages: {len(ps)}")
-            for p in ps[:args.limit]:
+            preview = ps if args.limit == 0 else ps[:args.limit]
+            for p in preview:
                 print(f"  - {p.title or p.rel_path}")
-            if len(ps) > args.limit:
-                print(f"  … ({len(ps) - args.limit} more — use --limit N to show all)")
+            if len(ps) > len(preview):
+                print(f"  … ({len(ps) - len(preview)} more)")
 
 
 def cmd_crawl(args):
@@ -414,7 +419,7 @@ def interactive():
                 ns = argparse.Namespace(source=source, product=container if source == "dev" else None,
                                         area=container if source == "help" else None,
                                         out=out, workers=8, fresh=False, limit=None,
-                                        guides=None, json=False, fwuid=None, release=None,
+                                        guides=None, json=False, fwuid=None, release=None, skip_crawl=False,
                                         cache=".sfdocs-cache")
                 cmd_dump(ns)
             elif action == 2:
@@ -478,6 +483,8 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("dump-all", help="dump everything (both portals)")
     p.add_argument("-o", "--out", default=DEF_OUT)
     p.add_argument("-w", "--workers", type=int, default=8)
+    p.add_argument("--skip-crawl", action="store_true",
+                   help="dev: skip the link-crawl self-healing pass")
     p.add_argument("--json", action="store_true")
     p.add_argument("--fwuid", default=None, help=argparse.SUPPRESS)
     p.add_argument("--release", default=None, help=argparse.SUPPRESS)
@@ -511,18 +518,14 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("guides", help="dev: list atlas guides of a product with page counts")
     p.add_argument("--product", required=True,
                    help="llms product slug (see `sfdocs products --source dev`)")
-    p.add_argument("--deep", action="store_true",
-                   help="fetch TOCs to get exact page titles and counts")
     p.add_argument("--limit", type=int, default=20,
-                   help="preview pages per guide (default 20, 0=all, only with --deep)")
+                   help="preview pages per guide (default 20, 0 = all)")
     p.add_argument("--format", choices=["table", "json"], default="table")
     p.add_argument("--cache", default=".sfdocs-cache")
     p.set_defaults(fn=cmd_guides)
 
     # ---- fwuid: refresh + print the help portal's Aura framework uid ----
     p = sub.add_parser("fwuid", help="help: print current (or refresh) the Aura framework uid")
-    p.add_argument("--refresh", action="store_true",
-                   help="force-refresh from the live site even if cached")
     p.add_argument("--cache", default=".sfdocs-cache")
     p.set_defaults(fn=cmd_fwuid)
 

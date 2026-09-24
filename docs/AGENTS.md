@@ -34,6 +34,14 @@ sfdocs dump --source help --area data -o out/ --json
 | statuses in manifest | `ok` fetched · `no_md`/`no_content`/`not_found`-class = page genuinely absent · `fail_*` = transient, retry by rerun |
 | `tree --deep` | titles come from the site's own guide TOCs (ground truth) |
 
+## More commands
+
+- `sfdocs search "query" -o DIR --format json` — full-text search over dumped pages
+- `sfdocs guides --product ID --format json` — atlas guide list + page titles
+- `sfdocs stats -o DIR --format json` — dump counts + size
+- `sfdocs fwuid` — inspect the help-portal framework uid (debug)
+- `sfdocs crawl -o DIR --dry-run` — preview self-healing link-crawl
+
 ## Tips
 
 - Prefer `tree --deep --format json` over scraping HTML yourself — the tool

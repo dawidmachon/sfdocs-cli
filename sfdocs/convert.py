@@ -53,8 +53,12 @@ def _inline(node, ctx: _Ctx) -> str:
             else:
                 href = urljoin(ctx.base, href)
         elif href.startswith("/"):
-            href = urljoin("https://developer.salesforce.com", href) \
-                if "salesforce.com" not in ctx.base else urljoin(ctx.base, href)
+            if href.startswith("/docs/"):
+                # /docs/... always lives on the developer portal,
+                # even inside help-portal content
+                href = "https://developer.salesforce.com" + href
+            else:
+                href = urljoin(ctx.base, href)
         return f"[{txt}]({href})" if href else txt
     if n == "br":
         return "\n"
