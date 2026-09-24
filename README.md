@@ -174,6 +174,11 @@ More details in [docs/AGENTS.md](docs/AGENTS.md).
 - **A run stopped halfway** - rerun the exact same command. Finished pages are
   skipped, only what is missing gets fetched.
 
+## Learn more
+
+**Full guide with every flag and copy-paste recipes:
+[docs/USAGE.md](docs/USAGE.md)**
+
 ## Documentation
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) - endpoints, page formats, how

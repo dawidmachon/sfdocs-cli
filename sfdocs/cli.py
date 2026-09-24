@@ -440,6 +440,7 @@ def build_parser() -> argparse.ArgumentParser:
         description="Universal retriever for Salesforce documentation "
                     "(developer docs + help portal) as Markdown.",
         epilog="Run without arguments for interactive mode. "
+               "Full guide: docs/USAGE.md. "
                "Content remains (c) Salesforce - for personal/internal use.")
     ap.add_argument("--version", action="version", version=f"sfdocs {__version__}")
     sub = ap.add_subparsers(dest="cmd")

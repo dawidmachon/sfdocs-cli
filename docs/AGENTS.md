@@ -1,5 +1,8 @@
 # Using sfdocs from AI agents
 
+Complete flag reference and recipes: [USAGE.md](USAGE.md).
+
+
 `sfdocs` is designed for a *explore → pick → retrieve* loop. All listing
 commands accept `--format json`; single pages can be printed straight to
 stdout so an agent can read them without touching the filesystem.

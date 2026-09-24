@@ -306,11 +306,15 @@ class DevDocsSource(Source):
 def make_dump_jobs_dev(source: DevDocsSource, container_id: str,
                        store: DumpStore, guides: list[str] | None = None,
                        limit: int | None = None):
-    """Build (rel_path, callable) dump jobs for one llms product."""
-    pages = source.iter_pages(container_id, limit=limit)
+    """Build (rel_path, callable) dump jobs for one llms product.
+    The guide filter is applied before the limit so
+    `--guides apexref --limit 5` gives 5 pages of that guide."""
+    pages = source.iter_pages(container_id)
     if guides:
         pages = [p for p in pages
                  if any(g in (p.extra.get("guide") or p.rel_path) for g in guides)]
+    if limit:
+        pages = pages[:limit]
     jobs = []
     for page in pages:
         if page.url.endswith(".md"):
