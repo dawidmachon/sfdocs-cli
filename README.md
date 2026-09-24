@@ -1,96 +1,189 @@
-# SF Help Docs Retrieval CLI (`sfdocs`)
+# SF Help Docs Retrieval CLI
 
-Retrieve **any** Salesforce documentation page — or entire sections — as clean
-Markdown, from a single CLI. Built for humans and AI agents: no browser, no
-login, no API keys.
+A small command-line tool that saves Salesforce documentation as Markdown files.
+It works with two places Salesforce publishes docs:
 
-| Source | Method | Coverage |
-|---|---|---|
-| `developer.salesforce.com/docs` | official `llms.txt` markdown endpoints + legacy DITA content API + sitemaps | 47 products, ~62k pages (Apex, LWC, Object Reference, Metadata API, Commerce, Data Cloud, Marketing Cloud…) |
-| `help.salesforce.com` | product-area sitemaps + Aura content-API replay (guest access) | 14 areas, ~59k articles (Marketing Cloud, Service, Sales, Data 360, Industries…) |
+- **Developer documentation** - developer.salesforce.com (Apex, LWC, APIs,
+  Object Reference, Marketing Cloud, Data Cloud, Commerce and more)
+- **Salesforce Help** - help.salesforce.com (Marketing Cloud, Service Cloud,
+  Sales Cloud, Data Cloud, Industries and more)
 
-> **Legal:** fetched pages remain © Salesforce, Inc. Use for personal/internal
-> purposes (offline reference, local search, RAG). Do not republish the
-> content. This repository ships **tool code only** — see [LEGAL.md](LEGAL.md).
+You can grab one page, one section, or everything. The output is plain Markdown
+you can read, search, feed to an LLM, or keep as an offline copy.
+
+This repository contains the tool only. Salesforce owns the documentation, so
+keep fetched files for yourself - do not republish them. See [LEGAL.md](LEGAL.md).
 
 ## Install
 
-```bash
-pip install .        # from a clone; Python 3.10+, deps installed automatically
-sfdocs --help
+You need Python 3.10 or newer.
+
+Windows (PowerShell):
+
+```
+pip install git+https://github.com/dawidmachon/sfdocs-cli.git
 ```
 
-## Quick start
+macOS / Linux:
 
-```bash
-# discover
-sfdocs products --source dev                    # 47 developer-docs products
-sfdocs products --source help --format json     # 14 help-portal areas
-
-# explore (agents: --format json gives exact page lists)
-sfdocs tree --source dev --product pardot --deep --format json
-sfdocs guides --product product-docs            # atlas guides + page counts
-
-# retrieve
-sfdocs get "https://developer.salesforce.com/docs/atlas.en-us.object_reference.meta/object_reference/sforce_api_objects_account.htm" -o -
-sfdocs get "mktg.mc_overview_limits_api.htm" -o -          # help article id
-sfdocs dump --source dev --product pardot -o out/          # one section (resumable)
-sfdocs dump --source help --area mktg -o out/ -w 8         # one help area
-sfdocs dump-all -o out/                                    # everything
-
-# work with a dump
-sfdocs search "requestToken" -o out/ --format json         # full-text search
-sfdocs stats -o out/                                       # counts + size
-sfdocs verify -o out/                                      # integrity check
+```
+pip3 install git+https://github.com/dawidmachon/sfdocs-cli.git
 ```
 
-Default output directory can also be set with the `SFDOCS_OUT` environment
-variable.
+Prefer a manual install? Clone the repo and run `pip install .` inside it.
 
-## For AI agents
+Check that it works:
 
-The CLI is designed for an *explore → pick → retrieve* loop:
-
-1. `sfdocs products --format json` — choose a section
-2. `sfdocs tree --product ID --deep --format json` — exact page list + titles
-3. `sfdocs get <url> -o -` — read one page (stdout, exit 1 if unavailable)
-4. `sfdocs dump --product ID -o DIR --json` — bulk fetch; resumable; JSON summary
-
-Full contract: [docs/AGENTS.md](docs/AGENTS.md).
-
-## Commands
-
-`products` · `tree` · `guides` · `dump` · `dump-all` · `get` · `search` ·
-`crawl` · `stats` · `fwuid` · `verify`
-
-Run `sfdocs <cmd> --help` for options. Run `sfdocs` with no arguments for
-interactive menus.
+```
+sfdocs --version
+```
 
 ## How it works
 
-Salesforce's doc sites filter non-browser TLS fingerprints and render content
-client-side. This tool uses `curl_cffi` (Chrome impersonation) and replays the
-sites' own content APIs:
+Salesforce doc sites block plain scripts and render pages with JavaScript, so
+`sfdocs` talks to the same internal endpoints the websites use (with a browser
+identity) and converts what they return into clean Markdown. It stays polite:
+built-in rate limiting, retries, and cooldowns. Interrupted runs continue where
+they stopped - just rerun the same command.
 
-- developer docs: `llms.txt` product indexes (`.md` pages fetched directly) and
-  the `get_document` / `get_document_content` API for legacy DITA guides,
-  converted to Markdown; per-guide TOCs are the ground truth (stale index
-  URLs skipped automatically)
-- help portal: sitemap enumeration + replay of the Aura
-  `Help_ArticleDataController.getData` call (guest access, self-healing
-  framework uid)
+## The basics
 
-Politeness built in: global rate limiter (~8 req/s), cooldown + TLS-fingerprint
-rotation on 403/429, retry passes. Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+See what is available:
 
-## Development
-
-```bash
-python -m unittest discover -s tests   # no network needed
+```
+sfdocs products --source dev
+sfdocs products --source help
 ```
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) to add new sources, and
-[CHANGELOG.md](CHANGELOG.md) for version history. The repo-root scripts
-(`scrape_*.py`, `verify_mirror.py`, `run_overnight.bat`) are legacy helpers
-used to build a complete local mirror of both portals; they will be folded
-into this package.
+Explore one section (page list with titles):
+
+```
+sfdocs tree --source dev --product marketing-cloud --deep
+```
+
+Fetch one page and print it to the screen:
+
+```
+sfdocs get "https://developer.salesforce.com/docs/marketing/marketing-cloud/guide/rate-limiting.md" -o -
+```
+
+Save one help article to a file:
+
+```
+sfdocs get "mktg.mc_overview_limits_api.htm" -o api-limits.md
+```
+
+Dump a whole section into a folder (safe to stop and rerun):
+
+```
+sfdocs dump --source dev --product marketing-cloud -o mc-docs
+```
+
+Search inside what you already downloaded:
+
+```
+sfdocs search "rate limit" -o mc-docs
+```
+
+## Common requests, step by step
+
+**Marketing Cloud developer documentation** (SOAP, REST, AMPscript, SSJS):
+
+```
+sfdocs tree --source dev --product marketing-cloud --deep --format json
+sfdocs dump --source dev --product marketing-cloud -o mc-dev-docs
+```
+
+**Marketing Cloud on Salesforce Help** (setup guides, limits, Email Studio,
+Automation Studio, Journey Builder):
+
+```
+sfdocs dump --source help --area mktg -o mc-help
+sfdocs search "data view" -o mc-help
+```
+
+**Service Cloud help**:
+
+```
+sfdocs dump --source help --area service -o service-help
+```
+
+**Service Cloud developer documentation**:
+
+```
+sfdocs dump --source dev --product service-cloud -o service-dev-docs
+```
+
+**Data Cloud help**:
+
+```
+sfdocs dump --source help --area data -o data-cloud-help
+```
+
+**Data Cloud developer documentation**:
+
+```
+sfdocs dump --source dev --product data-cloud -o data-cloud-dev-docs
+```
+
+**Everything at once**:
+
+```
+sfdocs dump-all -o out
+```
+
+## All commands
+
+| Command | What it does |
+|---|---|
+| `sfdocs products --source dev\|help` | list the available sections |
+| `sfdocs tree --source S [--product ID \| --area ID] [--deep]` | show the pages inside a section |
+| `sfdocs dump --source S (--product ID \| --area ID) [-o DIR]` | download a section (resumable) |
+| `sfdocs dump-all [-o DIR]` | download everything |
+| `sfdocs get <url or article-id> [-o FILE\|-]` | fetch one page (`-o -` prints it) |
+| `sfdocs search "text" -o DIR` | search inside downloaded files |
+| `sfdocs guides --product ID` | list the sub-guides of a dev product |
+| `sfdocs stats -o DIR` | counts and size of a dump |
+| `sfdocs verify -o DIR` | check a dump for problems |
+| `sfdocs fwuid` | show the help portal token used internally (debugging) |
+| `sfdocs crawl -o DIR` | fetch pages linked from an existing dump |
+
+Useful flags: `--workers N` (speed), `--limit N` (try a small run first),
+`--fresh` (ignore previous progress), `--format json` (machine-readable
+output), `--guides word1 word2` (only these sub-guides).
+
+## Tips for AI agents
+
+Every listing command accepts `--format json`, and `sfdocs get ... -o -`
+returns a single page on stdout. A typical agent loop:
+
+1. `sfdocs products --source dev --format json` and pick a section
+2. `sfdocs tree --source dev --product ID --deep --format json` to see exact pages
+3. `sfdocs get "<page url>" -o -` to read one page, or
+   `sfdocs dump --source dev --product ID -o DIR --json` for bulk
+
+More details in [docs/AGENTS.md](docs/AGENTS.md).
+
+## Troubleshooting
+
+- **403 errors** - Salesforce blocks non-browser traffic; the tool impersonates
+  Chrome via `curl-cffi`. Keep the package up to date.
+- **Help pages come back empty** - the help portal rotates an internal token
+  after site updates. Run `sfdocs fwuid` and dump again; the tool also
+  refreshes it automatically.
+- **A run stopped halfway** - rerun the exact same command. Finished pages are
+  skipped, only what is missing gets fetched.
+
+## Documentation
+
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) - endpoints, page formats, how
+  the converters work
+- [docs/AGENTS.md](docs/AGENTS.md) - notes for AI agents
+- [docs/LOCAL-MIRROR.md](docs/LOCAL-MIRROR.md) - building a complete offline
+  mirror of both portals
+- [CHANGELOG.md](CHANGELOG.md) - version history
+
+## License
+
+MIT for the tool code. Salesforce documentation stays the property of
+Salesforce, Inc. See [LEGAL.md](LEGAL.md).
